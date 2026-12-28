@@ -1,30 +1,37 @@
 # PavCore
 
+**English** · [Русский](README.ru.md)
+
 <p align="center">
-  <img src="assets/pavlusha-caps.png" width="420" alt="Павлуша рассматривает крышечку с божьей коровкой">
+  <img src="assets/pavlusha-caps.png" width="420" alt="Pavlusha examining a bottle cap with a ladybug on it">
 </p>
 
-Синхронное микроядро и библиотека модулей для Python 3.10+ под лицензией MIT.
-`Kernel` управляет реестром, доставкой событий, переходами и жизненным циклом.
-`Agent` собирает из модулей диалогового или инструментального агента.
-Формат настроек приложения определяет само приложение.
+PavCore is a synchronous microkernel and a library of modules for building
+conversational agents and agents that use tools. It runs on Python 3.10+
+and is available under the [MIT license](LICENSE).
 
-## Установка
+`Kernel` manages the module registry, event delivery, transitions, and module
+lifecycles. `Agent` assembles modules into an agent. Your application chooses
+the modules and defines its own configuration format.
 
-Из каталога проекта в активное виртуальное окружение
+## Installation
+
+Activate a virtual environment and run this command from the project root.
 
 ```sh
 python -m pip install -e .
 ```
 
-Для установки из соседнего проекта используйте `python -m pip install -e ../pavcore`.
-Для микроядра достаточно стандартной библиотеки. В состав пакета для проверки схем входит `jsonschema>=4.18,<5`.
+From a sibling project, run `python -m pip install -e ../pavcore`.
 
-## Микроядро без модели
+The microkernel uses only the Python standard library. The package also
+installs `jsonschema>=4.18,<5` for schema validation.
 
-Модуль получает событие и возвращает следующее событие, `Stop(value)` или
-`None`, если он только наблюдает. Пример работает без сервера и сторонних
-пакетов даже при запуске Python с отключённым `site`.
+## Using the kernel without a model
+
+A module receives an event and returns the next event, `Stop(value)`, or
+`None` if it only observes the event. This countdown runs without a model
+server or third-party packages, even with Python's `site` module disabled.
 
 ```python
 from dataclasses import dataclass
@@ -40,35 +47,38 @@ class Countdown(Module):
     def on_event(self, event):
         if isinstance(event, Count):
             if event.remaining == 0:
-                return Stop("Готово")
+                return Stop("Done")
             return Count(event.remaining - 1)
 
 with Kernel([Countdown()]) as kernel:
-    assert kernel.run(Count(100)) == "Готово"
+    assert kernel.run(Count(100)) == "Done"
 ```
 
-### Контракт исполнения
+### Execution rules
 
-1. У каждого модуля есть уникальное `name`. В `requires` перечисляются имена
-   зависимостей кортежем, например `requires = ("session",)`. До первого
-   `start` ядро проверяет имена, наличие зависимостей и отсутствие циклов.
-2. `start(modules)` получает доступ к реестру только для чтения. Зависимости
-   запускаются первыми. Из готовых модулей первым запускается тот, который
-   раньше указан в списке. В этом же порядке доставляются события.
-3. На одно событие ровно один обработчик выбирает переход, остальные возвращают
-   `None`. Конфликт переходов, отсутствие перехода и неверный тип результата
-   вызывают `KernelError`. Передавайте неизменяемые события. Модули работают
-   в одном процессе и должны быть доверенными.
-4. `run(event, should_cancel=...)` проверяет отмену между событиями и выбрасывает
-   `Cancelled`. Вложенный или конкурентный запуск того же экземпляра запрещён.
-   Внутри долгой операции модуль сам отвечает за своевременную остановку.
-5. Если обработчик выбрасывает исключение, текущий запуск прерывается.
-   Исходная ошибка передаётся вызывающему коду. Ядро не повторяет операцию
-   и не откатывает внешние эффекты. При ошибке запуска оно закрывает уже
-   запущенные модули, включая модуль с неудачным `start`. При штатном выходе
-   из `with` или явном `close()` все модули закрываются в обратном порядке.
+1. Give each module a unique `name`. List dependencies by name in a tuple,
+   such as `requires = ("session",)`. Before calling any module's `start`,
+   the kernel checks names, verifies that all dependencies exist, and
+   rejects dependency cycles.
+2. `start(modules)` receives a read-only registry. Dependencies start first.
+   When several modules are ready, the kernel starts the one listed first.
+   Events follow the same order.
+3. Exactly one handler must choose the transition for each event. All other
+   handlers return `None`. Conflicting transitions, missing transitions, and
+   invalid return types raise `KernelError`. Use immutable events and load
+   only trusted modules because they share a process.
+4. `run(event, should_cancel=...)` checks for cancellation between events and
+   raises `Cancelled` if requested. A kernel instance cannot run recursively
+   or concurrently. Modules must handle cancellation during long operations.
+5. If a handler raises an exception, the run stops and the original exception
+   propagates to the caller. The kernel neither retries the operation nor
+   rolls back external effects. If startup fails, the kernel closes the
+   modules it has started, including the one whose `start` failed. Leaving
+   the `with` block or calling `close()` closes modules in reverse order.
 
-## Сборка агента из модулей
+## Building an agent from modules
+
+This example uses a stand-in model that always calls the `finish` tool.
 
 ```python
 from pavcore import (Actions, Agent, AllowTools, ExecutionLimits, FullContext,
@@ -78,7 +88,7 @@ from pavcore.types import ProviderTurn
 
 class DemoModel:
     def worker_completion(self, messages, **options):
-        return ProviderTurn('{"action":"finish","summary":"Готово"}', "", "stop")
+        return ProviderTurn('{"action":"finish","summary":"Done"}', "", "stop")
 
 with Agent(modules=[
     ModelModule(DemoModel()),
@@ -89,51 +99,51 @@ with Agent(modules=[
     ToolModule("completion", [finish_tool()]),
     Actions(AllowTools("finish")),
 ]) as agent:
-    assert agent.chat("Заверши задачу") == "Готово"
+    assert agent.chat("Finish the task") == "Done"
 ```
 
-Встроенные адаптеры уже соответствуют контракту модуля. Вместо
-`ModelModule(DemoModel())` можно передать
-`ModelConfig.preset("nemochonk-task").build()` после импорта `ModelConfig`.
-Для такой генерации потребуется работающий сервер.
+The built-in model adapters already implement the module interface. To try
+a running model server, import `ModelConfig` from `pavcore` and replace
+`ModelModule(DemoModel())` with `ModelConfig.preset("nemochonk-task").build()`.
 
-`Agent` собирает разговорные модули поверх `Kernel`. Он добавляет `Session`
-и `Generation`, а при отсутствии своего цикла и контекста выбирает
-`ChatLoop` и `ChatContext`. Событие `Begin` начинает запрос. Цикл получает
-`Message`, `Generated` или `Result` и выбирает `Generate`, `Invoke` или `Reply`.
-Сторонние модули могут наблюдать эти события. В журнал сессии попадают завершённые
-ходы. Перед действием записывается признак незавершённой операции.
+`Agent` builds on `Kernel`. It adds `Session` and `Generation` and defaults to
+`ChatLoop` and `ChatContext` unless you supply your own loop or context.
 
-- `ToolModule("имя", tools)` предоставляет операции. Подключите `Actions` для
-  проверки схемы, разрешений и вызова обработчиков. По умолчанию `Actions()`
-  запрещает все вызовы. Разрешайте нужные операции через `Actions(AllowTools(...))`.
-- `ExecutionLimits(max_steps=100)` ограничивает число решений цикла за один
-  вызов `chat()`. Без модуля лимита нет. Значение должно быть положительным.
-- `Generation(system="...")` задаёт системную инструкцию.
-- `ChatContext()` передаёт видимую историю, `FullContext()` добавляет доступные
-  рассуждения, `RequestContext()` оставляет только шаги текущего запроса.
-- `Session(storage=...)` отвечает за журнал. Используйте `agent.session.read_history()`,
-  `agent.session.reset_context()` и `agent.session.export_state()`.
-  Восстановить снимок можно через `agent.session.import_state(snapshot)`
-  у новой сессии без хранилища.
+A `Begin` event starts a request. The loop receives `Message`, `Generated`,
+or `Result` and chooses `Generate`, `Invoke`, or `Reply`. Other modules can
+observe these events. The session records a pending marker before each
+action and logs completed turns.
 
-### Восстановление генерации
+- `ToolModule("name", tools)` exposes tools. Add `Actions` to validate schemas,
+  check permissions, and invoke handlers. `Actions()` denies every call by
+  default. Grant access with `Actions(AllowTools(...))`.
+- `ExecutionLimits(max_steps=100)` caps the number of loop decisions per
+  `chat()` call. The limit must be positive. Omit the module for no step limit.
+- `Generation(system="...")` sets the system instruction.
+- `ChatContext()` sends the visible history. `FullContext()` also includes
+  available reasoning. `RequestContext()` keeps only the current request's steps.
+- `Session(storage=...)` manages the session log. Use
+  `agent.session.read_history()`, `agent.session.reset_context()`, and
+  `agent.session.export_state()`. To restore a snapshot, call
+  `agent.session.import_state(snapshot)` on a new session without storage.
 
-Добавьте `ReasoningRecovery()`, чтобы при исчерпании лимита вывода запросить
-одно продолжение у поддерживающей это модели. Для текста стратегия объединяет
-части ответа. Для действия она запрашивает полный JSON заново. Оборванные вызовы
-функций отбрасываются. Отмена запроса не вызывает повторную генерацию.
+### Recovering from truncated output
 
-Собственная стратегия — модуль с именем `recovery`. Метод
-`plan(partial, *, model, structured)` возвращает `None` для отказа или
-`RecoveryPlan(messages, finalize)`. Сообщения добавляются к запросу.
-Необязательная функция `finalize` принимает и возвращает `ProviderTurn`.
-Менять текст структурированного действия в ней запрещено.
+Add `ReasoningRecovery()` to request one continuation when a supported model
+hits its output limit. For text, the strategy joins the two parts of the
+response. For actions, it requests the full JSON object again. It discards
+incomplete function calls. Cancelling a request never triggers another generation.
 
-## Профили моделей
+To implement a custom strategy, create a module named `recovery`. Its
+`plan(partial, *, model, structured)` method returns `None` to decline recovery
+or `RecoveryPlan(messages, finalize)` to proceed. The messages are appended
+to the request. The optional `finalize` function takes and returns a
+`ProviderTurn`. It must preserve the text of structured actions.
 
-Приложение само выбирает и настраивает модули. В PavCore формат JSON
-определён только для настроек модели и её адаптера.
+## Model profiles
+
+Your application selects and configures modules. PavCore defines a JSON
+format only for the model and its adapter.
 
 ```python
 from dataclasses import replace
@@ -142,50 +152,58 @@ from pavcore import Agent, Generation, ModelConfig
 profile = replace(ModelConfig.preset("qwen4-chat"), url="http://localhost:8080/v1")
 profile.save("model.json")
 model = ModelConfig.load("model.json").build()
-with Agent(modules=[model, Generation(system="Отвечай по-русски.")]) as agent:
+with Agent(modules=[model, Generation(system="Answer in English.")]) as agent:
     assert agent.modules["model"] is model
 ```
 
-`ModelConfig` также поддерживает `from_dict()` и `to_dict()`. Проверка отклоняет
-неизвестные поля и дубликаты ключей в JSON. Ключ API передаётся отдельно
-аргументом `api_key` в `profile.build()`.
+`ModelConfig` also supports `from_dict()` and `to_dict()`. Validation rejects
+unknown fields and duplicate JSON keys. Pass the API key separately with
+`profile.build(api_key=...)`.
 
-В `pavcore/profiles/models/` есть пары `glimmer-chat` и `glimmer-task`,
-`nemochonk-chat` и `nemochonk-task`, `qwen4-chat` и `qwen4-task`.
-Это примеры из PavDesk для локальных серверов. Сверьте адрес и имя модели.
-Профили Glimmer сохраняют исходный транспорт Chat Completions.
+The `pavcore/profiles/models/` directory contains six example presets from
+PavDesk for local servers. Each model has a chat and a task preset.
 
-Обязательные поля — `backend`, `url` с окончанием `/v1` и `model`.
-По умолчанию `max_tokens=2048`, `temperature=0.3`, `timeout=120` секунд,
-`reasoning_effort="default"` оставляет выбор серверу, `action_format="json_schema"`.
+- `glimmer-chat` and `glimmer-task`
+- `nemochonk-chat` and `nemochonk-task`
+- `qwen4-chat` and `qwen4-task`
 
-| Значение backend | Возможности |
+Check the server URL and model name before use. The Glimmer presets use
+the original Chat Completions transport.
+
+Required fields are `backend`, `url` ending in `/v1`, and `model`.
+Defaults are `max_tokens=2048`, `temperature=0.3`, `timeout=120` seconds,
+and `action_format="json_schema"`. The default `reasoning_effort="default"`
+lets the server choose the reasoning effort.
+
+| Backend | Capabilities |
 |---|---|
-| `chat-completions` | Общий OpenAI-совместимый транспорт |
-| `ninfer` | Для Task доступен `action_format="strict_tool"`. Снимки слотов включаются через `ninfer_snapshots=true` на выделенном сервере |
-| `llama-cpp` | Определение размера контекста, снимки через `context_snapshot_dir` с тем же каталогом на сервере |
-| `lm-studio` | Определение загруженной модели и размера контекста, явная выгрузка и восстановление |
-| `perplexity-agent` | Запросы к `/v1/agent`, потоковые ответы и преобразование схем. Температура в этот транспорт не передаётся |
+| `chat-completions` | General-purpose OpenAI-compatible transport |
+| `ninfer` | Supports `action_format="strict_tool"` for tasks. Enable slot snapshots with `ninfer_snapshots=true` on a dedicated server. |
+| `llama-cpp` | Detects the context size. For snapshots, set `context_snapshot_dir` to the same directory the server uses. |
+| `lm-studio` | Detects the loaded model and context size. Supports explicit unloading and reloading. |
+| `perplexity-agent` | Sends requests to `/v1/agent`, streams responses, and converts schemas. Omits the temperature parameter. |
 
-`provider = model.build()` создаёт адаптер без сетевых запросов.
-Запуском процессов управляет приложение. Для локального llama.cpp можно
-явно создать `pavcore.adapters.ManagedLlamaServer` из доверенной конфигурации
-запуска, войти в его контекст и передать объект через `llama_server` в
-`model.build()`. Для временной выгрузки используйте `with provider.released_worker():`
-у управляемого llama.cpp или LM Studio. Эти операции приложение вызывает явно.
+`provider = profile.build()` creates an adapter without making network
+requests. Your application controls server processes. To manage a local
+llama.cpp server, create `pavcore.adapters.ManagedLlamaServer` from a trusted
+launch configuration, enter its context, and pass the server to
+`profile.build(llama_server=server)`. For managed llama.cpp or LM Studio,
+use `with provider.released_worker():` to temporarily unload the model.
 
-## Хранилище
+## Storage
 
-Для собственного хранилища используйте протокол `SessionStorage`.
-Адаптер `from pavcore.adapters.json_storage import JsonStorage` принимает
-родительский каталог и сохраняет журнал в подкаталоге `pavdesk-v1`.
-Для новой сессии выберите отдельный каталог.
+Implement the `SessionStorage` protocol to provide your own storage backend.
+The built-in `JsonStorage` adapter, available from
+`pavcore.adapters.json_storage`, takes a parent directory and stores the
+session log in a `pavdesk-v1` subdirectory. Use a separate parent directory
+for each new session.
 
-## Проверка и сборка
+## Testing and building
 
 ```sh
 python -m unittest discover -s tests
 uv build
 ```
 
-Тесты не требуют сервера модели. В каталоге `dist/` появятся wheel и архив исходников.
+The tests run without a model server. The build writes a wheel and a source
+distribution to `dist/`.
