@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pavcore"
+version = "0.1.0"
+description = "Standalone agent runtime and model adapters"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = ["jsonschema>=4.18,<5"]
+
+[tool.setuptools.packages.find]
+include = ["pavcore", "pavcore.*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+pavcore = ["PAVLUSHA-LICENSE.txt", "profiles/models/*.json"]
